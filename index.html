@@ -1,0 +1,301 @@
+
+<h2 class="sr-only">이계도함수를 이용한 극대·극소 판정 시뮬레이션 — f, f′, f″ 세 그래프를 동시에 표시합니다</h2>
+
+<div style="display:flex;gap:18px;padding:1rem 0;align-items:flex-start;">
+
+  <div style="flex:1.35;min-width:0;position:relative;">
+    <canvas id="gc" width="520" height="490" style="width:100%;display:block;border-radius:var(--border-radius-lg);border:0.5px solid var(--color-border-tertiary);cursor:grab;touch-action:none;"></canvas>
+    <div style="position:absolute;bottom:9px;right:11px;font-size:10px;color:rgba(128,128,128,0.5);pointer-events:none;">스크롤: 확대/축소 · 드래그: 이동</div>
+  </div>
+
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;">
+
+    <div style="background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:7px 11px;font-size:11px;color:var(--color-text-tertiary);">
+      <i class="ti ti-info-circle" aria-hidden="true" style="font-size:12px;vertical-align:-1px;margin-right:3px;"></i>조건: f 는 연속인 이계도함수를 가짐
+    </div>
+
+    <div>
+      <label for="fi" style="font-size:13px;font-weight:500;color:var(--color-text-primary);display:block;margin-bottom:5px;">f(x) =</label>
+      <div style="display:flex;gap:6px;">
+        <input id="fi" type="text" placeholder="예: x^3 - 3*x" style="flex:1;font-family:var(--font-mono);font-size:13px;" />
+        <button onclick="doRun()" style="font-size:13px;padding:0 11px;white-space:nowrap;">분석 ↗</button>
+      </div>
+      <p style="font-size:11px;color:var(--color-text-tertiary);margin:4px 0 0;">곱셈 * 명시, 제곱 ^ 사용</p>
+    </div>
+
+    <div style="border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:9px 11px;">
+      <p style="font-size:11px;font-weight:500;color:var(--color-text-secondary);margin:0 0 7px;"><i class="ti ti-arrows-maximize" aria-hidden="true" style="font-size:12px;vertical-align:-1px;margin-right:3px;"></i>좌표 범위</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;margin-bottom:7px;">
+        <div><label style="font-size:10px;color:var(--color-text-tertiary);display:block;margin-bottom:2px;">x 최솟값</label><input id="xn" type="number" value="-5" step="1" style="width:100%;font-size:12px;" onchange="onRangeChange()" /></div>
+        <div><label style="font-size:10px;color:var(--color-text-tertiary);display:block;margin-bottom:2px;">x 최댓값</label><input id="xx" type="number" value="5" step="1" style="width:100%;font-size:12px;" onchange="onRangeChange()" /></div>
+        <div><label style="font-size:10px;color:var(--color-text-tertiary);display:block;margin-bottom:2px;">y 최솟값</label><input id="yn" type="number" value="-5" step="1" style="width:100%;font-size:12px;" onchange="onRangeChange()" /></div>
+        <div><label style="font-size:10px;color:var(--color-text-tertiary);display:block;margin-bottom:2px;">y 최댓값</label><input id="yx" type="number" value="5" step="1" style="width:100%;font-size:12px;" onchange="onRangeChange()" /></div>
+      </div>
+      <button onclick="autoFitY()" style="width:100%;font-size:12px;padding:5px 0;"><i class="ti ti-focus-auto" aria-hidden="true" style="font-size:13px;vertical-align:-1px;margin-right:3px;"></i>y축 전체 맞춤 (f, f′, f″)</button>
+    </div>
+
+    <div>
+      <p style="font-size:11px;color:var(--color-text-secondary);margin:0 0 4px;">예시 함수</p>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;" id="exDiv"></div>
+    </div>
+
+    <div id="panel">
+      <div style="text-align:center;padding:1.5rem 0;color:var(--color-text-tertiary);font-size:13px;">
+        <i class="ti ti-chart-line" aria-hidden="true" style="font-size:28px;display:block;margin-bottom:8px;opacity:0.35;"></i>함수를 입력하고 분석 버튼을 눌러주세요
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js"></script>
+<script>
+const CF   = '#378ADD';
+const CFP  = '#E67E22';
+const CFPP = '#9B59B6';
+
+const EXAMPLES=[['x³−3x','x^3 - 3*x'],['x⁴−8x²','x^4 - 8*x^2'],['sin(x)','sin(x)'],['cos(x)','cos(x)'],['−x²+4','-x^2 + 4'],['x³','x^3'],['x⁴','x^4']];
+document.getElementById('exDiv').innerHTML=EXAMPLES.map(([l,e])=>`<button style="font-size:11px;padding:3px 8px;" onclick="preset('${e}')">${l}</button>`).join('');
+document.getElementById('fi').addEventListener('keydown',e=>{if(e.key==='Enter')doRun();});
+
+const PAD={t:44,r:28,b:50,l:54};
+const gc=document.getElementById('gc');
+let view={xMin:-5,xMax:5,yMin:-5,yMax:5};
+let curF=null,curCritPts=[];
+let drag=null,lastTouchDist=null,lastTouchMid=null;
+
+const H1=1e-6,H2=1e-4;
+function df(f,x){return(f(x+H1)-f(x-H1))/(2*H1);}
+function d2f(f,x){return(f(x+H2)-2*f(x)+f(x-H2))/(H2*H2);}
+function bisect(g,a,b){for(let i=0;i<80;i++){const m=(a+b)/2;if(Math.abs(b-a)<1e-10)return m;if(g(a)*g(m)<=0)b=m;else a=m;}return(a+b)/2;}
+function findCritPts(f,x0,x1){
+  const N=4000,dx=(x1-x0)/N;const pts=[];let prev=df(f,x0);
+  for(let i=1;i<=N;i++){const x=x0+i*dx,cur=df(f,x);
+    if(isFinite(prev)&&isFinite(cur)&&prev*cur<0)pts.push(bisect(t=>df(f,t),x-dx,x));prev=cur;}
+  return pts.filter((p,i,a)=>a.findIndex(r=>Math.abs(r-p)<1e-3)===i).filter(p=>p>x0+1e-4&&p<x1-1e-4);
+}
+function niceTick(range,n){const r=range/n,m=Math.pow(10,Math.floor(Math.log10(r)));return([1,2,5,10].find(v=>v*m>=r)||10)*m;}
+function classify(fpp){if(Math.abs(fpp)<0.0001)return['판정불가','warning','≈ 0'];return fpp<0?['극대','danger','< 0 (음수)']:['극소','info','> 0 (양수)'];}
+function preset(e){document.getElementById('fi').value=e;doRun();}
+
+function getPW(){return gc.width-PAD.l-PAD.r;}
+function getPH(){return gc.height-PAD.t-PAD.b;}
+function clientToCanvas(e){const r=gc.getBoundingClientRect(),sx=gc.width/r.width,sy=gc.height/r.height;return{cx:(e.clientX-r.left)*sx,cy:(e.clientY-r.top)*sy};}
+function canvasToData(cx,cy){const pw=getPW(),ph=getPH();return{x:view.xMin+(cx-PAD.l)/pw*(view.xMax-view.xMin),y:view.yMin+(1-(cy-PAD.t)/ph)*(view.yMax-view.yMin)};}
+function zoomAt(cx,cy,factor){const c=canvasToData(cx,cy);view.xMin=c.x+(view.xMin-c.x)*factor;view.xMax=c.x+(view.xMax-c.x)*factor;view.yMin=c.y+(view.yMin-c.y)*factor;view.yMax=c.y+(view.yMax-c.y)*factor;syncView();redraw();}
+function panBy(dcx,dcy,snap){const pw=getPW(),ph=getPH();const ddx=dcx/pw*(snap.xMax-snap.xMin),ddy=dcy/ph*(snap.yMax-snap.yMin);view.xMin=snap.xMin-ddx;view.xMax=snap.xMax-ddx;view.yMin=snap.yMin+ddy;view.yMax=snap.yMax+ddy;syncView();redraw();}
+
+gc.addEventListener('wheel',e=>{e.preventDefault();const{cx,cy}=clientToCanvas(e);zoomAt(cx,cy,e.deltaY>0?1.12:0.89);},{passive:false});
+gc.addEventListener('mousedown',e=>{const{cx,cy}=clientToCanvas(e);drag={cx,cy,snap:{...view}};gc.style.cursor='grabbing';});
+gc.addEventListener('mousemove',e=>{if(!drag)return;const{cx,cy}=clientToCanvas(e);panBy(cx-drag.cx,cy-drag.cy,drag.snap);});
+const stopDrag=()=>{drag=null;gc.style.cursor='grab';};
+gc.addEventListener('mouseup',stopDrag);gc.addEventListener('mouseleave',stopDrag);
+
+gc.addEventListener('touchstart',e=>{e.preventDefault();if(e.touches.length===1){const r=gc.getBoundingClientRect(),sx=gc.width/r.width,sy=gc.height/r.height;drag={cx:(e.touches[0].clientX-r.left)*sx,cy:(e.touches[0].clientY-r.top)*sy,snap:{...view}};}else if(e.touches.length===2){drag=null;lastTouchDist=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);const r=gc.getBoundingClientRect(),sx=gc.width/r.width,sy=gc.height/r.height;lastTouchMid={cx:((e.touches[0].clientX+e.touches[1].clientX)/2-r.left)*sx,cy:((e.touches[0].clientY+e.touches[1].clientY)/2-r.top)*sy};}},{passive:false});
+gc.addEventListener('touchmove',e=>{e.preventDefault();if(e.touches.length===1&&drag){const r=gc.getBoundingClientRect(),sx=gc.width/r.width,sy=gc.height/r.height;panBy((e.touches[0].clientX-r.left)*sx-drag.cx,(e.touches[0].clientY-r.top)*sy-drag.cy,drag.snap);}else if(e.touches.length===2&&lastTouchDist){const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);zoomAt(lastTouchMid.cx,lastTouchMid.cy,lastTouchDist/d);lastTouchDist=d;}},{passive:false});
+gc.addEventListener('touchend',()=>{drag=null;lastTouchDist=null;});
+
+function syncView(){document.getElementById('xn').value=view.xMin.toFixed(3);document.getElementById('xx').value=view.xMax.toFixed(3);document.getElementById('yn').value=view.yMin.toFixed(3);document.getElementById('yx').value=view.yMax.toFixed(3);}
+function onRangeChange(){const xMin=parseFloat(document.getElementById('xn').value),xMax=parseFloat(document.getElementById('xx').value),yMin=parseFloat(document.getElementById('yn').value),yMax=parseFloat(document.getElementById('yx').value);if([xMin,xMax,yMin,yMax].some(isNaN)||xMax<=xMin||yMax<=yMin)return;view={xMin,xMax,yMin,yMax};redraw();}
+function autoFitY(){
+  if(!curF)return;
+  const N=500,ys=[];
+  for(let i=0;i<=N;i++){const x=view.xMin+(view.xMax-view.xMin)*i/N,y=curF(x),yp=df(curF,x),ypp=d2f(curF,x);if(isFinite(y))ys.push(y);if(isFinite(yp))ys.push(yp);if(isFinite(ypp))ys.push(ypp);}
+  if(ys.length<2)return;
+  const mn=Math.min(...ys),mx=Math.max(...ys),yr=Math.max(mx-mn,0.5);
+  view.yMin=mn-yr*0.10;view.yMax=mx+yr*0.10;syncView();redraw();
+}
+
+function doRun(){
+  const expr=document.getElementById('fi').value.trim();
+  const xMin=parseFloat(document.getElementById('xn').value),xMax=parseFloat(document.getElementById('xx').value);
+  const panel=document.getElementById('panel');
+  if(!expr)return;
+  if(isNaN(xMin)||isNaN(xMax)||xMin>=xMax){panel.innerHTML='<p style="color:var(--color-text-danger);font-size:13px;padding:8px 0;">x 범위를 확인해 주세요.</p>';return;}
+  let compiled;
+  try{compiled=math.compile(expr);}catch(e){panel.innerHTML=`<p style="color:var(--color-text-danger);font-size:13px;padding:8px 0;">구문 오류: ${e.message}</p>`;return;}
+  const f=x=>{try{const v=compiled.evaluate({x});return typeof v==='number'&&isFinite(v)?v:NaN;}catch{return NaN;}};
+  const critPts=findCritPts(f,xMin,xMax);
+  curF=f;curCritPts=critPts;
+  // Auto-fit view to f only initially
+  const N=500,ys=[];
+  for(let i=0;i<=N;i++){const y=f(xMin+(xMax-xMin)*i/N);if(isFinite(y))ys.push(y);}
+  view.xMin=xMin;view.xMax=xMax;
+  if(ys.length>1){const mn=Math.min(...ys),mx=Math.max(...ys),yr=Math.max(mx-mn,0.5);view.yMin=mn-yr*0.18;view.yMax=mx+yr*0.18;}
+  syncView();renderPanel(critPts,f,xMin,xMax);redraw();
+}
+function redraw(){drawGraph(curF,curCritPts,view);}
+
+function renderPanel(critPts,f,xMin,xMax){
+  const panel=document.getElementById('panel');
+  const fpBg='rgba(230,126,34,0.08)',fpBd='rgba(230,126,34,0.4)';
+  const fppBg='rgba(155,89,182,0.08)',fppBd='rgba(155,89,182,0.4)';
+  let h='';
+
+  // ① f'(a)=0 — orange tint
+  h+=`<div style="border:0.5px solid ${fpBd};background:${fpBg};border-radius:var(--border-radius-md);padding:11px;margin-bottom:9px;">`;
+  h+=`<p style="font-size:13px;font-weight:500;color:var(--color-text-primary);margin:0 0 8px;display:flex;align-items:center;gap:6px;">
+    <span style="display:inline-block;width:20px;height:3px;background:${CFP};border-radius:2px;flex-shrink:0;"></span>
+    <span style="background:var(--color-background-info);color:var(--color-text-info);font-size:11px;font-weight:400;padding:1px 6px;border-radius:4px;flex-shrink:0;">①</span>
+    f′(a) = 0 인 a 값
+  </p>`;
+  if(critPts.length===0){
+    h+=`<p style="font-size:12px;color:var(--color-text-secondary);margin:0;">[${xMin}, ${xMax}]에서 임계점이 없습니다.</p>`;
+  } else {
+    h+='<div style="display:flex;flex-wrap:wrap;gap:5px;">';
+    critPts.forEach(a=>{const[,sem]=classify(d2f(f,a));h+=`<div style="font-size:12px;font-family:var(--font-mono);background:var(--color-background-${sem});color:var(--color-text-${sem});border-radius:var(--border-radius-md);padding:3px 10px;">a = ${a.toFixed(4)}</div>`;});
+    h+='</div>';
+  }
+  h+='</div>';
+
+  // ② f''(a) — purple tint
+  if(critPts.length>0){
+    h+=`<div style="border:0.5px solid ${fppBd};background:${fppBg};border-radius:var(--border-radius-md);padding:11px;margin-bottom:9px;">`;
+    h+=`<p style="font-size:13px;font-weight:500;color:var(--color-text-primary);margin:0 0 8px;display:flex;align-items:center;gap:6px;">
+      <span style="display:inline-block;width:20px;height:3px;background:${CFPP};border-radius:2px;flex-shrink:0;"></span>
+      <span style="background:var(--color-background-info);color:var(--color-text-info);font-size:11px;font-weight:400;padding:1px 6px;border-radius:4px;flex-shrink:0;">②</span>
+      f″(a) 의 부호와 판정
+    </p>`;
+    h+='<table style="width:100%;font-size:11px;border-collapse:collapse;"><thead><tr style="border-bottom:0.5px solid rgba(155,89,182,0.35);">';
+    ['a','f(a)','f″(a)','부호','판정'].forEach(t=>h+=`<th style="text-align:left;padding:3px 5px;font-weight:500;color:var(--color-text-secondary);">${t}</th>`);
+    h+='</tr></thead><tbody>';
+    critPts.forEach(a=>{
+      const fa=f(a),fpp=d2f(f,a);
+      const[verdict,sem,signTxt]=classify(fpp);
+      h+=`<tr style="border-bottom:0.5px solid rgba(155,89,182,0.18);">
+        <td style="padding:4px 5px;font-family:var(--font-mono);">${a.toFixed(3)}</td>
+        <td style="padding:4px 5px;font-family:var(--font-mono);">${fa.toFixed(3)}</td>
+        <td style="padding:4px 5px;font-family:var(--font-mono);">${fpp.toFixed(4)}</td>
+        <td style="padding:4px 5px;color:var(--color-text-${sem});">${signTxt}</td>
+        <td style="padding:4px 5px;font-weight:500;color:var(--color-text-${sem});">${verdict}</td>
+      </tr>`;
+    });
+    h+='</tbody></table></div>';
+  }
+
+  // Rule box — purple tint (f'' 관련)
+  h+=`<div style="border:0.5px solid ${fppBd};background:${fppBg};border-radius:var(--border-radius-md);padding:10px 12px;">
+    <p style="font-size:12px;font-weight:500;color:var(--color-text-primary);margin:0 0 6px;">이계도함수 판정법</p>
+    <div style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--color-text-secondary);">
+      <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#D85A30;vertical-align:1px;margin-right:5px;"></span>f″(a) &lt; 0 &rarr; <span style="color:var(--color-text-danger);font-weight:500;">극대</span> (위로 볼록)</span>
+      <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#1D9E75;vertical-align:1px;margin-right:5px;"></span>f″(a) &gt; 0 &rarr; <span style="color:var(--color-text-info);font-weight:500;">극소</span> (아래로 볼록)</span>
+      <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#BA7517;vertical-align:1px;margin-right:5px;"></span>f″(a) = 0 &rarr; <span style="color:var(--color-text-warning);font-weight:500;">판정불가</span></span>
+    </div>
+  </div>`;
+  panel.innerHTML=h;
+}
+
+function drawGraph(f,critPts,v){
+  const ctx=gc.getContext('2d');
+  const W=gc.width,H=gc.height,pw=getPW(),ph=getPH();
+  const{xMin,xMax,yMin,yMax}=v;
+  const tx=x=>PAD.l+(x-xMin)/(xMax-xMin)*pw;
+  const ty=y=>PAD.t+(1-(y-yMin)/(yMax-yMin))*ph;
+
+  ctx.clearRect(0,0,W,H);
+  const dark=window.matchMedia('(prefers-color-scheme:dark)').matches;
+  ctx.fillStyle=dark?'#1c1c1e':'#fafafa';
+  ctx.fillRect(0,0,W,H);
+
+  const gridC=dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.07)';
+  const axisC=dark?'rgba(255,255,255,0.32)':'rgba(0,0,0,0.38)';
+  const txtC =dark?'rgba(200,200,200,0.65)':'rgba(50,50,50,0.65)';
+  const semC ={danger:{line:'rgba(216,90,48,0.7)',dot:'#D85A30'},info:{line:'rgba(29,158,117,0.7)',dot:'#1D9E75'},warning:{line:'rgba(186,117,23,0.7)',dot:'#BA7517'}};
+
+  const xS=niceTick(xMax-xMin,8),yS=niceTick(yMax-yMin,6);
+  const y0=(yMin<=0&&yMax>=0)?ty(0):-1,x0=(xMin<=0&&xMax>=0)?tx(0):-1;
+
+  // Clip to plot area
+  ctx.save();
+  ctx.beginPath();ctx.rect(PAD.l-1,PAD.t-1,pw+2,ph+2);ctx.clip();
+
+  // Grid
+  ctx.strokeStyle=gridC;ctx.lineWidth=1;
+  for(let x=Math.ceil(xMin/xS)*xS;x<=xMax+xS*.01;x+=xS){ctx.beginPath();ctx.moveTo(tx(x),PAD.t);ctx.lineTo(tx(x),PAD.t+ph);ctx.stroke();}
+  for(let y=Math.ceil(yMin/yS)*yS;y<=yMax+yS*.01;y+=yS){ctx.beginPath();ctx.moveTo(PAD.l,ty(y));ctx.lineTo(PAD.l+pw,ty(y));ctx.stroke();}
+
+  // Axes
+  ctx.strokeStyle=axisC;ctx.lineWidth=1.5;
+  if(y0>0){ctx.beginPath();ctx.moveTo(PAD.l,y0);ctx.lineTo(PAD.l+pw,y0);ctx.stroke();}
+  if(x0>0){ctx.beginPath();ctx.moveTo(x0,PAD.t);ctx.lineTo(x0,PAD.t+ph);ctx.stroke();}
+
+  // Critical dashed lines
+  (critPts||[]).filter(a=>a>=xMin&&a<=xMax).forEach(a=>{
+    const[,sem]=classify(d2f(f,a));
+    ctx.strokeStyle=semC[sem].line;ctx.lineWidth=1.5;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.moveTo(tx(a),PAD.t);ctx.lineTo(tx(a),PAD.t+ph);ctx.stroke();
+    ctx.setLineDash([]);
+  });
+
+  // Draw f'', f', f (back to front)
+  if(f){
+    const N=1200;
+    const drawCurve=(getValue,color,lw)=>{
+      ctx.strokeStyle=color;ctx.lineWidth=lw;ctx.lineJoin='round';ctx.lineCap='round';
+      let started=false;ctx.beginPath();
+      for(let i=0;i<=N;i++){
+        const x=xMin+(xMax-xMin)*i/N,y=getValue(x),px=tx(x),py=ty(y);
+        if(!isFinite(y)||py<PAD.t-60||py>PAD.t+ph+60){started=false;continue;}
+        if(!started){ctx.moveTo(px,py);started=true;}else ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+    };
+    drawCurve(x=>d2f(f,x),CFPP,1.8);
+    drawCurve(x=>df(f,x), CFP, 2.0);
+    drawCurve(x=>f(x),    CF,  2.5);
+  }
+
+  ctx.restore();
+
+  // Tick labels
+  ctx.fillStyle=txtC;ctx.font='11px monospace';
+  for(let x=Math.ceil(xMin/xS)*xS;x<=xMax+xS*.01;x+=xS){if(Math.abs(x)<xS*.05)continue;ctx.textAlign='center';ctx.fillText(+(x.toFixed(2)),tx(x),y0>0?y0+15:PAD.t+ph+15);}
+  for(let y=Math.ceil(yMin/yS)*yS;y<=yMax+yS*.01;y+=yS){if(Math.abs(y)<yS*.05)continue;ctx.textAlign='right';ctx.fillText(+(y.toFixed(2)),x0>0?x0-5:PAD.l-5,ty(y)+4);}
+  ctx.fillStyle=axisC;ctx.font='13px sans-serif';
+  if(y0>0){ctx.textAlign='left';ctx.fillText('x',PAD.l+pw+8,y0+5);}
+  if(x0>0){ctx.textAlign='center';ctx.fillText('y',x0,PAD.t-12);}
+
+  // x=a labels above plot
+  (critPts||[]).filter(a=>a>=xMin&&a<=xMax).forEach(a=>{
+    const[,sem]=classify(d2f(f,a));
+    ctx.fillStyle=semC[sem].dot;ctx.font='10px monospace';ctx.textAlign='center';
+    ctx.fillText(`x=${a.toFixed(2)}`,tx(a),PAD.t-8);
+  });
+
+  // Critical point dots + labels
+  if(f){
+    (critPts||[]).filter(a=>a>=xMin&&a<=xMax).forEach(a=>{
+      const fa=f(a),fpp=d2f(f,a);
+      const[verdict,sem]=classify(fpp);
+      const sc=semC[sem],px=tx(a),py=ty(fa);
+      if(py<PAD.t-10||py>PAD.t+ph+10)return;
+      ctx.fillStyle=sc.dot;ctx.strokeStyle=dark?'#1c1c1e':'#fafafa';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.arc(px,py,7,0,Math.PI*2);ctx.fill();ctx.stroke();
+      const dir=(fpp<0||Math.abs(fpp)<0.0001)?-1:1;
+      ctx.fillStyle=sc.dot;ctx.font='bold 11.5px sans-serif';ctx.textAlign='center';
+      ctx.fillText(verdict,px,py+dir*22);
+      ctx.fillStyle=txtC;ctx.font='9.5px monospace';
+      ctx.fillText(`(${a.toFixed(2)}, ${fa.toFixed(2)})`,px,py+dir*34);
+    });
+  }
+
+  // Legend box (top-left, drawn after restore so it overlays everything)
+  const LX=PAD.l+7,LY=PAD.t+7;
+  const LItems=[{label:'f(x)',color:CF,lw:2.5},{label:"f'(x)",color:CFP,lw:2.0},{label:"f''(x)",color:CFPP,lw:1.8}];
+  const bW=80,bH=LItems.length*17+7;
+  ctx.fillStyle=dark?'rgba(28,28,30,0.82)':'rgba(250,250,250,0.90)';
+  ctx.fillRect(LX-4,LY-3,bW,bH);
+  ctx.strokeStyle=dark?'rgba(255,255,255,0.12)':'rgba(0,0,0,0.1)';
+  ctx.lineWidth=0.5;
+  ctx.strokeRect(LX-4,LY-3,bW,bH);
+  LItems.forEach(({label,color,lw},i)=>{
+    const ly=LY+10+i*17;
+    ctx.strokeStyle=color;ctx.lineWidth=lw;
+    ctx.beginPath();ctx.moveTo(LX,ly);ctx.lineTo(LX+17,ly);ctx.stroke();
+    ctx.fillStyle=color;ctx.font='11px sans-serif';ctx.textAlign='left';
+    ctx.fillText(label,LX+21,ly+4);
+  });
+}
+
+drawGraph(null,[],view);
+</script>
